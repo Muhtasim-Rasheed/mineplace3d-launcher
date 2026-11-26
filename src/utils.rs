@@ -94,6 +94,7 @@ impl Manifest {
         self.latest
             .stable
             .as_ref()
+            .or(self.latest.gamma.as_ref())
             .or(self.latest.beta.as_ref())
             .or(self.latest.alpha.as_ref())
             .copied()
@@ -102,6 +103,7 @@ impl Manifest {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Latest {
+    pub gamma: Option<Version>,
     pub beta: Option<Version>,
     pub alpha: Option<Version>,
     pub stable: Option<Version>,

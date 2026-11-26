@@ -1,28 +1,10 @@
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum VersionStage {
     Alpha,
     Beta,
+    Gamma,
     #[default]
     Release,
-}
-
-impl PartialOrd for VersionStage {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for VersionStage {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        use VersionStage::*;
-        match (self, other) {
-            (Alpha, Alpha) | (Beta, Beta) | (Release, Release) => std::cmp::Ordering::Equal,
-            (Alpha, _) => std::cmp::Ordering::Less,
-            (Beta, Alpha) => std::cmp::Ordering::Greater,
-            (Beta, Release) => std::cmp::Ordering::Less,
-            (Release, _) => std::cmp::Ordering::Greater,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -94,6 +76,7 @@ impl std::str::FromStr for Version {
             let stage = match stage_parts[0] {
                 "alpha" => VersionStage::Alpha,
                 "beta" => VersionStage::Beta,
+                "gamma" => VersionStage::Gamma,
                 "release" => VersionStage::Release,
                 _ => return Err("Invalid version stage".to_string()),
             };
@@ -125,6 +108,7 @@ impl std::fmt::Display for Version {
         match self.stage {
             VersionStage::Alpha => write!(f, "-alpha")?,
             VersionStage::Beta => write!(f, "-beta")?,
+            VersionStage::Gamma => write!(f, "-gamma")?,
             VersionStage::Release => {}
         }
         if self.build > 0 {
