@@ -4,13 +4,15 @@ use std::{collections::HashSet, path::PathBuf};
 
 use iced::futures::channel::mpsc::Sender;
 use iced::futures::{SinkExt, StreamExt};
-use iced::widget::*;
-use iced::widget::{button, column, container, row, text, text_input};
-use iced::{Subscription, Task};
+use iced::widget::{
+    Column, button, column, container, grid, pick_list, progress_bar, responsive, row, rule, space,
+    stack, text, text_input,
+};
+use iced::{Subscription, Task, Theme};
 use serde::ser::SerializeStruct;
 use tokio::io::AsyncWriteExt;
 
-use crate::utils::{Manifest, bytes_to_human_readable, copy_dir};
+use crate::utils::{Manifest, bytes_to_human_readable, copy_dir, multiply_color};
 use crate::version::{Version, VersionChoice};
 
 mod utils;
@@ -135,6 +137,8 @@ struct Launcher {
     version_downloading: bool,
     version_download_update: DownloadUpdate,
     version_update_sender: Option<Sender<Message>>,
+    background_handles: [iced::widget::image::Handle; 4],
+    icon_handle: iced::widget::image::Handle,
     view: View,
 }
 
@@ -146,19 +150,38 @@ impl Launcher {
             .join("launcher_settings.json");
         let launcher_settings = if launcher_settings_file.exists() {
             let config_data = std::fs::read_to_string(launcher_settings_file)
-                .expect("Failed to read launcher configuration file");
-            serde_json::from_str(&config_data).expect("Failed to parse launcher configuration file")
+                .expect("launcher configuration file should be readable");
+            serde_json::from_str(&config_data)
+                .expect("launcher configuration file syntax should be correct")
         } else {
             LauncherSettings {
                 game_dir: dirs::data_dir()
                     .map(|data_dir| data_dir.join("mineplace3d"))
-                    .expect("Failed to determine default game directory"),
+                    .expect("data directory should exist"),
             }
         };
 
         Self::setup_folder_structure(&launcher_settings.game_dir);
 
         let game_dir = launcher_settings.game_dir.clone();
+
+        let bg00 = image::load_from_memory(include_bytes!("assets/stone.png"))
+            .expect("background file should be valid");
+        let bg01 = bg00.fliph();
+        let bg10 = bg00.flipv();
+        let bg11 = bg01.flipv();
+        let background_handles = [bg00, bg01, bg10, bg11].map(|img| {
+            let mut img = img.to_rgba8();
+            multiply_color(&mut img, image::Rgba([60, 60, 92, 255]));
+            iced::widget::image::Handle::from_rgba(img.width(), img.height(), img.into_raw())
+        });
+        let icon = image::load_from_memory(include_bytes!("assets/icon.png"))
+            .expect("icon file should be valid");
+        let icon_handle = iced::widget::image::Handle::from_rgba(
+            icon.width(),
+            icon.height(),
+            icon.to_rgba8().into_raw(),
+        );
 
         let mut launcher = Self {
             launcher_settings,
@@ -170,6 +193,8 @@ impl Launcher {
             version_downloading: false,
             version_download_update: DownloadUpdate::default(),
             version_update_sender: None,
+            background_handles,
+            icon_handle,
             view: View::Play,
         };
 
@@ -742,26 +767,24 @@ impl Launcher {
         let mut versions: Vec<Version> = self.versions.iter().copied().collect();
         versions.sort();
         versions.reverse();
-        let mut dark = false;
-        for version in versions {
+        for (dark, version) in versions
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| (i % 2 == 1, v))
+        {
             installed_versions = installed_versions.push(
                 container(text(format!("v{}", version)).size(16))
                     .padding(5)
                     .width(iced::Length::Fill)
-                    .style(if dark {
-                        |theme: &Theme| {
-                            let palette = theme.extended_palette();
-
+                    .style(move |theme: &Theme| {
+                        let palette = theme.extended_palette();
+                        if dark {
                             iced::widget::container::Style {
                                 background: Some(palette.success.weak.color.into()),
                                 text_color: Some(palette.success.weak.text),
                                 ..iced::widget::container::Style::default()
                             }
-                        }
-                    } else {
-                        |theme: &Theme| {
-                            let palette = theme.extended_palette();
-
+                        } else {
                             iced::widget::container::Style {
                                 background: Some(palette.success.base.color.into()),
                                 text_color: Some(palette.success.base.text),
@@ -770,7 +793,6 @@ impl Launcher {
                         }
                     }),
             );
-            dark = !dark;
         }
 
         let mut version_options: Vec<VersionChoice> = vec![VersionChoice::Latest];
@@ -794,15 +816,18 @@ impl Launcher {
 
         let panel_info = column![text("Installed Versions:").size(20), installed_versions]
             .spacing(10)
-            .width(iced::FillPortion(2));
+            .height(iced::Fill);
 
-        let panel_play = column![version_row, space().height(iced::Fill), run_button]
-            .spacing(10)
-            .width(iced::FillPortion(1));
+        let panel_play = row![version_row, run_button].spacing(10);
 
-        row![panel_info, rule::vertical(1), panel_play]
-            .spacing(20)
-            .into()
+        column![
+            text("Play").size(30),
+            panel_info,
+            rule::horizontal(1),
+            panel_play
+        ]
+        .spacing(20)
+        .into()
     }
 
     fn download_view(&self) -> iced::Element<'_, Message> {
@@ -891,7 +916,9 @@ impl Launcher {
             panel_download = panel_download.push(progress_text);
         }
 
-        row![panel_select, rule::vertical(1), panel_download]
+        let content = row![panel_select, rule::vertical(1), panel_download].spacing(20);
+
+        column![text("Download").size(30), content]
             .spacing(20)
             .into()
     }
@@ -907,7 +934,7 @@ impl Launcher {
             .on_press(Message::Button(ButtonMessage::SaveSettings));
 
         column![
-            text("Launcher Settings").size(30),
+            text("Settings").size(30),
             text("Game Directory:").size(20),
             game_dir_input,
             save_button,
@@ -918,12 +945,27 @@ impl Launcher {
             ).size(16),
         ]
         .spacing(20)
-        .padding(20)
         .into()
     }
 
     fn view(&self) -> iced::Element<'_, Message> {
-        let mut tab_bar = row![].spacing(5);
+        let background = responsive(|size| {
+            let cols = (size.width / 64.0).ceil() as usize;
+            let rows = (size.height / 64.0).ceil() as usize;
+
+            grid((0..cols * rows).map(|i| {
+                let mut rand = (i as u32).wrapping_add(0x9e3779b9);
+                let mut z = (rand ^ (rand >> 16)).wrapping_mul(0x85ebca6b);
+                z = (z ^ (z >> 13)).wrapping_mul(0xc2b2ae35);
+                rand = (z ^ (z >> 16)) >> 30;
+                iced::widget::image(&self.background_handles[rand as usize])
+                    .filter_method(iced::widget::image::FilterMethod::Nearest)
+                    .into()
+            }))
+            .columns(cols)
+            .into()
+        });
+        let mut tab_bar = row![].spacing(5).align_y(iced::Center);
         for view in View::ALL {
             let btn = button(text(format!("{}", view)).center())
                 .width(100)
@@ -949,14 +991,20 @@ impl Launcher {
                 );
             tab_bar = tab_bar.push(btn);
         }
+        tab_bar = tab_bar.push(space().width(iced::Length::Fill));
+        tab_bar = tab_bar.push(iced::widget::image(&self.icon_handle).height(36));
+        tab_bar = tab_bar.push(text("Mineplace3D").size(24));
         let content = match self.view {
             View::Play => self.play_view(),
             View::Download => self.download_view(),
             View::Settings => self.settings_view(),
         };
-        column![tab_bar, rule::horizontal(1), content]
+        let more_content = column![tab_bar, rule::horizontal(1), content]
             .spacing(20)
-            .padding(20)
+            .padding(20);
+        stack![background, more_content]
+            .width(iced::Length::Fill)
+            .height(iced::Length::Fill)
             .into()
     }
 }
@@ -968,7 +1016,8 @@ fn main() -> iced::Result {
 
     iced::application(Launcher::new, Launcher::update, Launcher::view)
         .theme(iced::theme::Theme::CatppuccinMocha)
-        .default_font(iced::Font::MONOSPACE)
+        .font(include_bytes!("assets/mineplace3d.ttf"))
+        .default_font(iced::Font::with_name("Mineplace3D"))
         .title("Mineplace3D Launcher")
         .subscription(Launcher::subscription)
         .window_size((1280, 720))

@@ -1,10 +1,24 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use image::{Rgba, RgbaImage};
 use serde::Deserialize;
 
 use crate::VersionChoice;
 use crate::version::Version;
+
+pub fn multiply_color(img: &mut RgbaImage, tint: Rgba<u8>) {
+    let tr = tint[0] as f32 / 255.0;
+    let tg = tint[1] as f32 / 255.0;
+    let tb = tint[2] as f32 / 255.0;
+
+    for pixel in img.pixels_mut() {
+        pixel[0] = ((pixel[0] as f32 / 255.0) * tr * 255.0).round() as u8;
+        pixel[1] = ((pixel[1] as f32 / 255.0) * tg * 255.0).round() as u8;
+        pixel[2] = ((pixel[2] as f32 / 255.0) * tb * 255.0).round() as u8;
+        // pixel[3] (alpha) stays unchanged
+    }
+}
 
 pub fn copy_dir(src: &PathBuf, dst: &PathBuf) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
